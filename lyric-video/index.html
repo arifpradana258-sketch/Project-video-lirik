@@ -1,0 +1,1104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=720, height=1280" />
+    <title>One Shot - Lyric Video</title>
+    <script src="vendor/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg-void: #04060b;
+        --bg-editor: #080b12;
+        --bg-active-line: rgba(34, 52, 82, 0.34);
+        --bg-tab-bar: #06090f;
+        --bg-tab-active: #0c1220;
+        --bg-popup: #0f1624;
+        --border-subtle: rgba(148, 163, 184, 0.14);
+        --line-num: #3f4b63;
+        --line-num-active: #94a3b8;
+
+        /* Syntax colors (matching reference dark IDE vibe) */
+        --syn-kw: #c792ea;      /* purple: use, async, fn, let */
+        --syn-fn: #66b2ff;      /* blue: function / method */
+        --syn-type: #7ee787;    /* green: types / Ok / Result */
+        --syn-str: #79d8e6;     /* cyan: strings */
+        --syn-arg: #ffb86c;     /* orange: args / emphasis */
+        --syn-err: #ff6b7a;     /* coral red: Shadow / dramatic */
+        --syn-yellow: #ffe066;  /* yellow: punctuation/macros */
+        --syn-comment: #7a8fa8; /* muted italic comment */
+        --syn-plain: #dce6f7;   /* crisp light */
+        --syn-ghost: rgba(148, 163, 184, 0.42);
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 720px;
+        height: 1280px;
+        overflow: hidden;
+        background: var(--bg-void);
+        font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+        color: var(--syn-plain);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      #root {
+        position: relative;
+        width: 720px;
+        height: 1280px;
+        overflow: hidden;
+        background:
+          radial-gradient(ellipse 80% 55% at 50% 42%, rgba(28, 44, 78, 0.28) 0%, rgba(4, 6, 11, 0) 70%),
+          var(--bg-void);
+      }
+
+      /* Soft vignette + CRT/IDE ambient glow */
+      .vignette {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(
+          ellipse 78% 72% at 50% 48%,
+          rgba(4, 6, 11, 0) 45%,
+          rgba(2, 4, 8, 0.85) 100%
+        );
+        z-index: 40;
+      }
+
+      /* Subtle scanlines / monitor texture */
+      .scanlines {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: repeating-linear-gradient(
+          to bottom,
+          rgba(255, 255, 255, 0.012) 0px,
+          rgba(255, 255, 255, 0.012) 1px,
+          transparent 1px,
+          transparent 3px
+        );
+        z-index: 41;
+      }
+
+      /* Floating heart particles layer */
+      #particles {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        z-index: 35;
+        overflow: hidden;
+      }
+
+      .heart-particle {
+        position: absolute;
+        font-size: 16px;
+        color: rgba(195, 220, 255, 0.52);
+        text-shadow: 0 0 10px rgba(120, 185, 255, 0.65);
+        line-height: 1;
+        will-change: transform, opacity;
+      }
+
+      .heart-particle.pink {
+        color: rgba(255, 165, 210, 0.48);
+        text-shadow: 0 0 10px rgba(255, 120, 180, 0.6);
+      }
+
+      /* 3D Camera stage */
+      #stage {
+        position: absolute;
+        inset: 0;
+        perspective: 1100px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 10;
+      }
+
+      #ide-window {
+        position: absolute;
+        top: 64px;
+        left: 28px;
+        width: 664px;
+        height: 1148px;
+        background: linear-gradient(180deg, #070a11 0%, #06090f 100%);
+        border: 1px solid rgba(148, 163, 184, 0.14);
+        border-radius: 10px;
+        box-shadow:
+          0 0 60px rgba(30, 58, 110, 0.2),
+          0 24px 80px rgba(0, 0, 0, 0.75);
+        overflow: hidden;
+        transform-origin: 50% 42%;
+        will-change: transform;
+        display: flex;
+        flex-direction: column;
+      }
+
+      /* Tab bar */
+      .tab-bar {
+        display: flex;
+        align-items: center;
+        height: 36px;
+        background: var(--bg-tab-bar);
+        border-bottom: 1px solid var(--border-subtle);
+        padding-left: 8px;
+        gap: 2px;
+        flex-shrink: 0;
+      }
+
+      .tab {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 0 14px;
+        height: 100%;
+        font-size: 12px;
+        color: #8396b0;
+        border-right: 1px solid var(--border-subtle);
+      }
+
+      .tab.active {
+        background: var(--bg-tab-active);
+        color: #e2e8f0;
+        border-top: 2px solid #f59e0b;
+      }
+
+      .rs-badge {
+        font-size: 10px;
+        font-weight: 700;
+        color: #f97316;
+      }
+
+      .dot-dirty {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #facc15;
+        box-shadow: 0 0 6px #facc15;
+      }
+
+      /* Breadcrumb bar */
+      .breadcrumb {
+        height: 24px;
+        display: flex;
+        align-items: center;
+        padding: 0 14px;
+        font-size: 10.5px;
+        color: #8295b0;
+        background: #080c15;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .breadcrumb .sep {
+        color: #77879e;
+      }
+
+      .breadcrumb .curr {
+        color: #cbd5e1;
+      }
+
+      /* Code area */
+      #code-container {
+        position: relative;
+        flex: 1;
+        padding: 16px 0 12px 0;
+        overflow: hidden;
+      }
+
+      .code-line {
+        position: relative;
+        display: flex;
+        align-items: center;
+        height: 36px;
+        padding-right: 16px;
+        font-size: 15.5px;
+        line-height: 36px;
+        white-space: pre;
+      }
+
+      .code-line.active-line {
+        background: var(--bg-active-line);
+      }
+
+      .line-num {
+        width: 38px;
+        text-align: right;
+        padding-right: 10px;
+        color: var(--line-num);
+        font-size: 12px;
+        user-select: none;
+        flex-shrink: 0;
+      }
+
+      .code-line.active-line .line-num {
+        color: var(--line-num-active);
+      }
+
+      .git-gutter {
+        width: 3px;
+        height: 24px;
+        border-radius: 2px;
+        margin-right: 10px;
+        flex-shrink: 0;
+        background: transparent;
+      }
+
+      .git-gutter.added {
+        background: #22c55e;
+        box-shadow: 0 0 6px rgba(34, 197, 94, 0.55);
+      }
+
+      .git-gutter.modified {
+        background: #ef4444;
+        box-shadow: 0 0 6px rgba(239, 68, 68, 0.55);
+      }
+
+      .git-gutter.info {
+        background: #38bdf8;
+        box-shadow: 0 0 6px rgba(56, 189, 248, 0.55);
+      }
+
+      .code-text {
+        display: inline-flex;
+        align-items: center;
+        text-shadow: 0 0 12px rgba(130, 190, 255, 0.25);
+        position: relative;
+      }
+
+      .code-line.dimmed .code-text {
+        opacity: 0.42;
+        filter: blur(0.4px);
+      }
+
+      .code-line.active-line .code-text {
+        opacity: 1;
+        filter: blur(0px);
+        text-shadow: 0 0 18px rgba(130, 200, 255, 0.55);
+      }
+
+      .code-line.chorus-hit .code-text {
+        text-shadow:
+          0 0 16px rgba(102, 178, 255, 0.75),
+          0 0 32px rgba(199, 146, 234, 0.45);
+      }
+
+      /* Typing clip reveal */
+      .type-wrap {
+        display: inline-block;
+        overflow: hidden;
+        white-space: pre;
+        vertical-align: bottom;
+      }
+
+      /* Syntax tokens */
+      .kw { color: var(--syn-kw); text-shadow: 0 0 10px rgba(199, 146, 234, 0.45); }
+      .fn { color: var(--syn-fn); text-shadow: 0 0 10px rgba(102, 178, 255, 0.45); }
+      .tp { color: var(--syn-type); text-shadow: 0 0 10px rgba(126, 231, 135, 0.4); }
+      .st { color: var(--syn-str); text-shadow: 0 0 10px rgba(121, 216, 230, 0.45); }
+      .ar { color: var(--syn-arg); text-shadow: 0 0 10px rgba(255, 184, 108, 0.45); }
+      .er { color: var(--syn-err); text-shadow: 0 0 12px rgba(255, 107, 122, 0.55); }
+      .yl { color: var(--syn-yellow); text-shadow: 0 0 10px rgba(255, 224, 102, 0.45); }
+      .cm { color: var(--syn-comment); font-style: italic; }
+
+      .squiggly {
+        text-decoration: underline wavy #ef4444;
+        text-underline-offset: 4px;
+        text-decoration-thickness: 1.5px;
+      }
+
+      /* Inline ghost hint (like reference) */
+      .ghost-hint {
+        display: inline-block;
+        margin-left: 10px;
+        padding: 1px 7px;
+        border-radius: 4px;
+        font-size: 11px;
+        color: rgba(190, 210, 240, 0.58);
+        background: rgba(51, 65, 85, 0.28);
+        border: 1px solid rgba(148, 163, 184, 0.12);
+        opacity: 0;
+      }
+
+      .ghost-hint.danger {
+        color: rgba(255, 140, 150, 0.85);
+        background: rgba(127, 29, 29, 0.28);
+        border-color: rgba(239, 68, 68, 0.28);
+      }
+
+      .ghost-hint.glow {
+        color: rgba(126, 231, 135, 0.9);
+        background: rgba(20, 83, 45, 0.3);
+        border-color: rgba(34, 197, 94, 0.3);
+      }
+
+      /* Glowing typing cursor */
+      #cursor {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 3px;
+        height: 22px;
+        background: #ffffff;
+        border-radius: 1px;
+        box-shadow:
+          0 0 8px #ffffff,
+          0 0 18px #66b2ff,
+          0 0 28px rgba(102, 178, 255, 0.7);
+        pointer-events: none;
+        z-index: 25;
+        opacity: 1;
+      }
+
+      /* Autocomplete popup (inspired by reference frame_04) */
+      .autocomplete {
+        position: absolute;
+        width: 260px;
+        background: var(--bg-popup);
+        border: 1px solid rgba(102, 178, 255, 0.35);
+        border-radius: 6px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.75);
+        overflow: hidden;
+        font-size: 11.5px;
+        z-index: 30;
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .ac-item {
+        display: flex;
+        justify-content: space-between;
+        padding: 6px 10px;
+        color: #94a3b8;
+      }
+
+      .ac-item.selected {
+        background: rgba(56, 189, 248, 0.2);
+        color: #e0f2fe;
+      }
+
+      .ac-tag {
+        color: #64748b;
+        font-size: 10px;
+      }
+
+      .ac-item.selected .ac-tag {
+        color: #7dd3fc;
+      }
+
+      /* Bottom Terminal panel */
+      .terminal {
+        height: 158px;
+        background: #05080f;
+        border-top: 1px solid var(--border-subtle);
+        padding: 8px 14px;
+        flex-shrink: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .term-tabs {
+        display: flex;
+        gap: 16px;
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        color: #7c8ea8;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+        padding-bottom: 5px;
+      }
+
+      .term-tabs .active {
+        color: #e2e8f0;
+        border-bottom: 1.5px solid #38bdf8;
+        padding-bottom: 4px;
+        margin-bottom: -5px;
+      }
+
+      .term-body {
+        font-size: 11.5px;
+        line-height: 1.55;
+        color: #94a3b8;
+        white-space: normal;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .term-prompt {
+        color: #7ee787;
+      }
+
+      .term-cmd {
+        color: #e2e8f0;
+      }
+
+      .term-status {
+        color: #79d8e6;
+      }
+
+      .term-accent {
+        color: #ffb86c;
+      }
+
+      .term-line {
+        opacity: 0;
+      }
+
+      /* Status bar */
+      .status-bar {
+        height: 22px;
+        background: #070b14;
+        border-top: 1px solid rgba(148, 163, 184, 0.1);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 12px;
+        font-size: 10px;
+        color: #64748b;
+        flex-shrink: 0;
+      }
+
+      .status-left,
+      .status-right {
+        display: flex;
+        gap: 12px;
+      }
+
+      .status-pill {
+        color: #38bdf8;
+      }
+
+      /* Tiny subtle top corner title hint (fades in on zoom-out) */
+      #outro-badge {
+        position: absolute;
+        top: 22px;
+        left: 0;
+        width: 100%;
+        text-align: center;
+        font-size: 12px;
+        letter-spacing: 0.22em;
+        color: rgba(203, 213, 225, 0.68);
+        text-shadow: 0 0 14px rgba(102, 178, 255, 0.5);
+        z-index: 45;
+        opacity: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="81.35"
+      data-width="720"
+      data-height="1280"
+    >
+      <!-- Bundled audio track -->
+      <audio
+        id="song"
+        src="audio.mp3"
+        data-start="0"
+        data-duration="81.35"
+        data-track-index="1"
+      ></audio>
+
+      <div id="outro-badge">ONE SHOT &bull; THE RAMPAGE</div>
+
+      <div id="stage" class="clip" data-start="0" data-duration="81.35" data-track-index="0">
+        <div id="ide-window">
+          <!-- Tab Bar -->
+          <div class="tab-bar">
+            <div class="tab active">
+              <span class="rs-badge">RS</span>
+              <span>one_shot.rs</span>
+              <span class="dot-dirty"></span>
+            </div>
+            <div class="tab">
+              <span class="rs-badge">RS</span>
+              <span>my_th.rs</span>
+            </div>
+          </div>
+
+          <!-- Breadcrumb -->
+          <div class="breadcrumb">
+            <span>src</span>
+            <span class="sep">&gt;</span>
+            <span>one_shot.rs</span>
+            <span class="sep">&gt;</span>
+            <span class="curr">async fn one_shot()</span>
+          </div>
+
+          <!-- Code Lines -->
+          <div id="code-container">
+            <div id="cursor"></div>
+
+            <!-- Autocomplete popups -->
+            <div id="ac-1" class="autocomplete" style="top: 222px; left: 170px;">
+              <div class="ac-item selected"><span>seijaku.mieta</span><span class="ac-tag">Option&lt;Star&gt;</span></div>
+              <div class="ac-item"><span>sekai.nemuru</span><span class="ac-tag">deprecated</span></div>
+            </div>
+
+            <div id="ac-2" class="autocomplete" style="top: 690px; left: 165px;">
+              <div class="ac-item selected"><span>toppasha.nare</span><span class="ac-tag">fn() -&gt; Hero</span></div>
+              <div class="ac-item"><span>unmei.shita</span><span class="ac-tag">deprecated</span></div>
+            </div>
+          </div>
+
+          <!-- Terminal Panel -->
+          <div class="terminal">
+            <div class="term-tabs">
+              <span>PROBLEMS</span>
+              <span>OUTPUT</span>
+              <span class="active">TERMINAL</span>
+              <span>DEBUG CONSOLE</span>
+            </div>
+            <div class="term-body">
+<div class="term-line" id="tl-1"><span class="term-prompt">~/my-th/one-shot</span> <span class="cm">main*</span> <span class="term-cmd">cargo run --release</span></div>
+<div class="term-line" id="tl-2"><span class="cm">   Compiling one_shot v0.1.0 (KAMEN RIDER MY-TH)</span></div>
+<div class="term-line" id="tl-3"><span class="term-status">status: "ryuusei wa shinwa ni naru"</span></div>
+<div class="term-line" id="tl-4"><span class="term-accent">result: Ok("run around, my star")</span></div>
+            </div>
+          </div>
+
+          <!-- Status Bar -->
+          <div class="status-bar">
+            <div class="status-left">
+              <span class="status-pill">main*</span>
+              <span>0 errors</span>
+              <span>1 warning</span>
+            </div>
+            <div class="status-right">
+              <span id="status-ln">Ln 1, Col 1</span>
+              <span>UTF-8</span>
+              <span>Rust</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating heart particles -->
+      <div id="particles" data-layout-ignore data-layout-allow-occlusion></div>
+
+      <!-- Atmospheric overlays -->
+      <div class="vignette" data-layout-ignore data-layout-allow-occlusion></div>
+      <div class="scanlines" data-layout-ignore data-layout-allow-occlusion></div>
+    </div>
+
+    <script>
+      (function () {
+        // Deterministic PRNG (Mulberry32) so renders are 100% reproducible
+        function mulberry32(seed) {
+          let a = seed >>> 0;
+          return function () {
+            a |= 0;
+            a = (a + 0x6d2b79f5) | 0;
+            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+        }
+        const rand = mulberry32(20261225);
+
+        // Code lines with exact LRC timestamps (Romaji ONLY - zero kanji/kana)
+        const LINES = [
+          {
+            num: "01",
+            gutter: "",
+            static: true,
+            html: `<span class="kw">use</span> star::<span class="yl">{</span><span class="tp">Myth</span>, <span class="er">Destiny</span><span class="yl">}</span>;`
+          },
+          {
+            num: "02",
+            gutter: "",
+            static: true,
+            html: `<span class="cm">// THE RAMPAGE - One Shot (TV size)</span>`
+          },
+          {
+            num: "03",
+            gutter: "",
+            static: true,
+            html: `<span class="kw">async fn</span> <span class="fn">one_shot</span>() -&gt; <span class="tp">Result</span>&lt;(), <span class="er">Shadow</span>&gt; <span class="yl">{</span>`
+          },
+          {
+            num: "04",
+            start: 0.43,
+            end: 3.4,
+            gutter: "added",
+            html: `  <span class="fn">run_around</span>(<span class="st">"my star"</span>);`,
+            hint: "★",
+            hintClass: "glow",
+            hintAt: 2.4
+          },
+          {
+            num: "05",
+            start: 5.42,
+            end: 8.4,
+            gutter: "added",
+            html: `  <span class="fn">seijaku</span>.<span class="fn">mieta</span>(<span class="ar">sekai</span>.<span class="st">uragawa</span>);`,
+            hint: "run around",
+            hintAt: 7.4
+          },
+          {
+            num: "06",
+            start: 9.61,
+            end: 12.6,
+            gutter: "info",
+            html: `  <span class="fn">zoushoku</span>.<span class="fn">shiteku</span>(<span class="er">yamigawa</span>.<span class="ar">influence</span>);`,
+            hint: "you're my star",
+            hintAt: 11.4
+          },
+          {
+            num: "07",
+            start: 13.69,
+            end: 16.5,
+            gutter: "modified",
+            html: `  <span class="ar">me_no_mae</span>.<span class="er squiggly">kyoufu</span>(<span class="fn">aorare</span>);`
+          },
+          {
+            num: "08",
+            start: 17.71,
+            end: 20.8,
+            gutter: "modified",
+            html: `  <span class="tp">Endless</span>.<span class="er squiggly">paranoid</span>(<span class="ar">wana_ni_hamaru</span>);`,
+            hint: "ay",
+            hintClass: "danger",
+            hintAt: 20.2
+          },
+          {
+            num: "09",
+            start: 22.13,
+            end: 23.9,
+            gutter: "modified",
+            html: `  <span class="fn">shinjitsu</span>.<span class="ar">narisumasu</span>(<span class="er squiggly">"faker"</span>);`
+          },
+          {
+            num: "10",
+            start: 24.27,
+            end: 26.0,
+            gutter: "modified",
+            html: `  <span class="fn">yuudou</span>.<span class="ar">kizukazu</span>(<span class="st">"fever"</span>);`
+          },
+          {
+            num: "11",
+            start: 26.35,
+            end: 28.1,
+            gutter: "info",
+            html: `  <span class="ar">nozomi</span>.<span class="fn">sae</span>(<span class="st">itsu_no_ma</span>.<span class="er">keihaku</span>);`
+          },
+          {
+            num: "12",
+            start: 28.42,
+            end: 30.3,
+            gutter: "info",
+            html: `  <span class="kw">let</span> <span class="ar">kimi</span> = sono_naka.<span class="kw">await</span>?;`
+          },
+          {
+            num: "13",
+            start: 30.72,
+            end: 33.2,
+            gutter: "added",
+            html: `  <span class="kw">let</span> <span class="tp">mezameta</span> = <span class="fn">now</span>();`
+          },
+          {
+            num: "14",
+            start: 34.09,
+            end: 37.9,
+            gutter: "added",
+            html: `  <span class="tp">kibou</span>.<span class="fn">mata_wa</span>(<span class="ar">owari_no_hajimari</span>);`
+          },
+          {
+            num: "15",
+            start: 39.39,
+            end: 43.2,
+            gutter: "added",
+            html: `  <span class="fn">hazama_hitori</span>(<span class="st">mirai_wo_shinjiru</span>);`
+          },
+          {
+            num: "16",
+            start: 45.08,
+            end: 46.3,
+            gutter: "added",
+            chorus: true,
+            html: `  <span class="yl">one_shot!</span>();`,
+            hint: "ONE SHOT!",
+            hintClass: "glow",
+            hintAt: 45.4
+          },
+          {
+            num: "17",
+            start: 46.93,
+            end: 50.1,
+            gutter: "added",
+            chorus: true,
+            html: `  <span class="fn">toppasha</span>.<span class="ar">nare</span>(<span class="st">rekishi_kaeteke</span>);`,
+            hint: "yeah",
+            hintClass: "glow",
+            hintAt: 49.4
+          },
+          {
+            num: "18",
+            start: 51.06,
+            end: 54.4,
+            gutter: "modified",
+            chorus: true,
+            html: `  <span class="kw">you_re</span>(<span class="er squiggly">"outsider"</span>) =&gt; <span class="yl">one_shot!</span>();`,
+            hint: "One shot!",
+            hintClass: "glow",
+            hintAt: 52.6
+          },
+          {
+            num: "19",
+            start: 55.26,
+            end: 58.6,
+            gutter: "added",
+            chorus: true,
+            html: `  <span class="fn">toppasha</span>.<span class="ar">nare</span>(<span class="st">rensa_chigitte</span>);`,
+            hint: "yeah",
+            hintClass: "glow",
+            hintAt: 57.9
+          },
+          {
+            num: "20",
+            start: 59.59,
+            end: 62.6,
+            gutter: "added",
+            chorus: true,
+            html: `  <span class="fn">hashirimawatte</span> =&gt; <span class="yl">one_shot!</span>();`,
+            hint: "One shot!",
+            hintClass: "glow",
+            hintAt: 61.1
+          },
+          {
+            num: "21",
+            start: 63.32,
+            end: 69.2,
+            gutter: "info",
+            html: `  <span class="ar">unmei</span>.<span class="fn">mamorinuite</span>();`,
+            hint: "run around, my star",
+            hintAt: 67.0
+          },
+          {
+            num: "22",
+            start: 72.08,
+            end: 76.2,
+            gutter: "added",
+            chorus: true,
+            html: `  <span class="tp">Ok</span>(<span class="st">ryuusei_wa_shinwa_ni_naru</span>)`,
+            hint: "run around, my star",
+            hintClass: "glow",
+            hintAt: 75.0
+          },
+          {
+            num: "23",
+            start: 76.8,
+            end: 77.2,
+            gutter: "added",
+            html: `<span class="yl">}</span>`
+          }
+        ];
+
+        const container = document.getElementById("code-container");
+        const cursor = document.getElementById("cursor");
+        const ideWindow = document.getElementById("ide-window");
+        const statusLn = document.getElementById("status-ln");
+
+        // Render code lines into DOM
+        const lineEls = [];
+        const wrapEls = [];
+        const hintEls = [];
+        const measureCtx = document.createElement("canvas").getContext("2d");
+        measureCtx.font = '15.5px "DejaVu Sans Mono", "Liberation Mono", monospace';
+
+        LINES.forEach((line, idx) => {
+          const row = document.createElement("div");
+          row.className = "code-line" + (line.chorus ? " chorus-hit" : "");
+          row.id = `line-${idx}`;
+
+          const num = document.createElement("span");
+          num.className = "line-num";
+          num.textContent = line.num;
+
+          const gutter = document.createElement("span");
+          gutter.className = "git-gutter" + (line.gutter ? " " + line.gutter : "");
+
+          const codeText = document.createElement("span");
+          codeText.className = "code-text";
+
+          const wrap = document.createElement("span");
+          wrap.className = "type-wrap";
+          wrap.innerHTML = line.html;
+
+          codeText.appendChild(wrap);
+
+          let hintEl = null;
+          if (line.hint) {
+            hintEl = document.createElement("span");
+            hintEl.className = "ghost-hint" + (line.hintClass ? " " + line.hintClass : "");
+            hintEl.textContent = line.hint;
+            codeText.appendChild(hintEl);
+          }
+
+          row.appendChild(num);
+          row.appendChild(gutter);
+          row.appendChild(codeText);
+          container.appendChild(row);
+
+          lineEls.push(row);
+          wrapEls.push(wrap);
+          hintEls.push(hintEl);
+        });
+
+        // Compute exact character widths from plain text
+        const lineWidths = wrapEls.map((el) => {
+          const txt = el.textContent || "";
+          return Math.ceil(measureCtx.measureText(txt).width) + 2;
+        });
+
+        // Initialize typed lines at width 0
+        LINES.forEach((line, idx) => {
+          if (!line.static) {
+            gsap.set(wrapEls[idx], { width: 0 });
+            gsap.set(lineEls[idx], { opacity: 0.25 });
+          } else {
+            gsap.set(wrapEls[idx], { width: lineWidths[idx] });
+          }
+        });
+
+        // Create floating heart particles (♡) deterministically
+        const particlesEl = document.getElementById("particles");
+        const NUM_HEARTS = 28;
+        const heartEls = [];
+        for (let i = 0; i < NUM_HEARTS; i++) {
+          const h = document.createElement("div");
+          h.className = "heart-particle" + (rand() > 0.5 ? " pink" : "");
+          h.textContent = "♡";
+          const startX = rand() * 680 + 20;
+          const startY = rand() * 1240 + 20;
+          const scale = 0.65 + rand() * 0.9;
+          h.style.left = `${startX}px`;
+          h.style.top = `${startY}px`;
+          h.style.transform = `scale(${scale})`;
+          h.style.opacity = `${0.12 + rand() * 0.28}`;
+          particlesEl.appendChild(h);
+          heartEls.push({ el: h, x: startX, y: startY, drift: (rand() - 0.5) * 45, scale });
+        }
+
+        // Build master paused GSAP timeline
+        window.__timelines = window.__timelines || {};
+        const tl = gsap.timeline({ paused: true });
+
+        // Heart particles gentle continuous float across full 81.35s
+        heartEls.forEach((p, i) => {
+          const cycle = 7 + (i % 6) * 2.1;
+          const delay = (i * 0.37) % cycle;
+          tl.to(
+            p.el,
+            {
+              y: -140 - (i % 4) * 35,
+              x: p.drift,
+              opacity: 0.06,
+              duration: cycle,
+              ease: "sine.inOut",
+              repeat: Math.ceil(81.35 / cycle)
+            },
+            delay * 0.2
+          );
+        });
+
+        // Blinking cursor across whole video
+        tl.to(
+          cursor,
+          {
+            opacity: 0.15,
+            duration: 0.36,
+            repeat: Math.floor(81.35 / 0.36),
+            yoyo: true,
+            ease: "steps(1)"
+          },
+          0
+        );
+
+        // Initial camera framing (zoomed gently onto top lines like reference)
+        const LINE_H = 36;
+        const CODE_TOP = 16;
+        const BASE_X = 51; // 38px line-num + 3px gutter + 10px margin
+
+        function cameraForLine(idx, zoom) {
+          const lineY = 36 + 24 + CODE_TOP + idx * LINE_H + LINE_H / 2;
+          const targetY = 520; // vertical focus inside 1280px frame
+          const offsetY = (targetY - lineY) * 0.78;
+          const tiltY = idx % 2 === 0 ? -3.0 : 2.8;
+          const tiltX = 3.2 + (idx % 3) * 0.6;
+          const rotZ = idx % 2 === 0 ? -0.9 : 0.8;
+          return {
+            scale: zoom,
+            y: offsetY,
+            x: idx % 2 === 0 ? 6 : -6,
+            rotateX: tiltX,
+            rotateY: tiltY,
+            rotateZ: rotZ
+          };
+        }
+
+        // Start camera framing
+        const initCam = cameraForLine(3, 1.18);
+        gsap.set(ideWindow, initCam);
+        gsap.set(cursor, { x: BASE_X, y: CODE_TOP + 3 * LINE_H + 7 });
+
+        // Animate each lyric line with typing + camera tracking + active glow + hints
+        LINES.forEach((line, idx) => {
+          if (line.static) return;
+
+          const startT = line.start;
+          const endT = line.end;
+          const dur = Math.max(0.35, endT - startT);
+          const fullW = lineWidths[idx];
+          const topY = CODE_TOP + idx * LINE_H + 7;
+
+          // Activate line highlight & dim previous
+          tl.call(
+            () => {
+              lineEls.forEach((el, j) => {
+                el.classList.toggle("active-line", j === idx);
+                el.classList.toggle("dimmed", j !== idx && j >= 3);
+              });
+              statusLn.textContent = `Ln ${idx + 1}, Col 1`;
+            },
+            [],
+            startT
+          );
+
+          // Fade line row in
+          tl.to(lineEls[idx], { opacity: 1, duration: 0.14, ease: "power2.out" }, startT);
+
+          // Smooth typing reveal
+          tl.to(
+            wrapEls[idx],
+            { width: fullW, duration: dur, ease: "none" },
+            startT
+          );
+
+          // Move cursor with typing (GPU transform x/y)
+          tl.fromTo(
+            cursor,
+            { x: BASE_X, y: topY },
+            { x: BASE_X + fullW, y: topY, duration: dur, ease: "none" },
+            startT
+          );
+
+          // Smooth camera pan & subtle tilt to follow active line
+          const zoom = line.chorus ? 1.22 : 1.16;
+          const cam = cameraForLine(idx, zoom);
+          tl.to(
+            ideWindow,
+            {
+              scale: cam.scale,
+              x: cam.x,
+              y: cam.y,
+              rotateX: cam.rotateX,
+              rotateY: cam.rotateY,
+              rotateZ: cam.rotateZ,
+              duration: 0.85,
+              ease: "power2.out"
+            },
+            Math.max(0, startT - 0.15)
+          );
+
+          // Show ghost hint / ad-lib badge
+          if (hintEls[idx] && line.hintAt != null) {
+            tl.fromTo(
+              hintEls[idx],
+              { opacity: 0, x: -6 },
+              { opacity: 1, x: 0, duration: 0.28, ease: "power2.out" },
+              line.hintAt
+            );
+          }
+
+          // Subtle beat pulse on chorus "One shot!" hits
+          if (line.chorus) {
+            tl.to(
+              ideWindow,
+              {
+                scale: zoom + 0.04,
+                duration: 0.14,
+                ease: "power2.out",
+                yoyo: true,
+                repeat: 1
+              },
+              startT + 0.05
+            );
+          }
+        });
+
+        // Autocomplete popup #1 (during line 05: seijaku.mieta)
+        tl.fromTo(
+          "#ac-1",
+          { opacity: 0, y: -6, scale: 0.96 },
+          { opacity: 1, y: 0, scale: 1, duration: 0.22, ease: "power2.out" },
+          6.0
+        );
+        tl.to("#ac-1", { opacity: 0, y: 4, duration: 0.2 }, 8.6);
+
+        // Autocomplete popup #2 (during line 17: toppasha.nare)
+        tl.fromTo(
+          "#ac-2",
+          { opacity: 0, y: -6, scale: 0.96 },
+          { opacity: 1, y: 0, scale: 1, duration: 0.22, ease: "power2.out" },
+          47.5
+        );
+        tl.to("#ac-2", { opacity: 0, y: 4, duration: 0.2 }, 50.2);
+
+        // Finale: clear dim/active focus, zoom out cleanly to full IDE window + terminal run!
+        tl.call(
+          () => {
+            lineEls.forEach((el) => {
+              el.classList.remove("dimmed", "active-line");
+            });
+            statusLn.textContent = "Ln 23, Col 2";
+          },
+          [],
+          76.8
+        );
+
+        tl.to(
+          ideWindow,
+          {
+            scale: 0.96,
+            x: 0,
+            y: 0,
+            rotateX: 0,
+            rotateY: 0,
+            rotateZ: 0,
+            duration: 1.5,
+            ease: "power3.inOut"
+          },
+          76.8
+        );
+
+        // Terminal output lines appear sequentially
+        tl.to("#tl-1", { opacity: 1, duration: 0.22 }, 77.2);
+        tl.to("#tl-2", { opacity: 1, duration: 0.22 }, 77.6);
+        tl.to("#tl-3", { opacity: 1, duration: 0.25 }, 78.1);
+        tl.to("#tl-4", { opacity: 1, duration: 0.28 }, 78.6);
+
+        // Subtle outro title badge above IDE window
+        tl.fromTo(
+          "#outro-badge",
+          { opacity: 0, y: 6 },
+          { opacity: 1, y: 0, duration: 0.7, ease: "power2.out" },
+          77.8
+        );
+
+        // Register root timeline and seek to 0
+        window.__timelines["main"] = tl;
+        tl.seek(0);
+      })();
+    </script>
+  </body>
+</html>
